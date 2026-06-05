@@ -19,7 +19,7 @@ class TestRegister < Minitest::Test
 
   def test_signup_rejects_duplicate_email
     signup!(email: "dup@example.com")
-    post "/api/signout"
+    signout!
     post_json "/api/signup", email: "dup@example.com", password: "password1", name: "B"
     assert_equal 422, last_response.status
     assert_equal "email", JSON.parse(last_response.body)["field"]

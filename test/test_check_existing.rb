@@ -11,7 +11,7 @@ class TestCheckExisting < Minitest::Test
 
   def test_known_email_returns_true
     signup!(email: "ada@example.com")
-    post "/api/signout"
+    signout!
     post_json "/api/check-existing", email: "ada@example.com"
     assert_equal 200, last_response.status
     assert_equal({ "exists" => true }, JSON.parse(last_response.body))

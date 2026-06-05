@@ -69,7 +69,7 @@ class TestBidding < Minitest::Test
 
   def test_bid_requires_a_session
     id = live_auction!
-    post "/api/signout"
+    signout!
     post_json "/api/products/#{id}/bid", amount_cents: 9000
     assert_equal 401, last_response.status
   end
@@ -100,7 +100,7 @@ class TestBidding < Minitest::Test
     complete_onboarding!(email: "buyer@example.com", name: "Bea")
     post_json "/api/products/#{id}/bid", amount_cents: 5000
 
-    post "/api/signout" # anonymous viewer
+    signout! # anonymous viewer
     get "/api/products/#{id}"
     bid = JSON.parse(last_response.body)["bids"].first
     assert_equal "Bea", bid["bidder"]

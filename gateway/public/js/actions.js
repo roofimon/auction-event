@@ -1,4 +1,4 @@
-import { api, apiUpload } from "./api.js";
+import { api, apiUpload, clearToken } from "./api.js";
 import { state, clearMessages, resetAuthForm } from "./store.js";
 import { emit } from "./events.js";
 
@@ -31,7 +31,8 @@ export const refreshMe = async () => {
 };
 
 export const signout = async () => {
-  await api("/api/signout", { method: "POST" });
+  try { await api("/api/signout", { method: "POST" }); } catch (_) { /* stateless */ }
+  clearToken();
   state.user = null;
   state.view = "dashboard";
   state.authMode = "login";

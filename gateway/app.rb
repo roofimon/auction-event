@@ -1,6 +1,7 @@
 require "sinatra/base"
 require "net/http"
 require "uri"
+require_relative "lib/jwt"
 
 module Basic4
   # API gateway / BFF. Serves the SPA + storefront + admin static front-end and
@@ -21,6 +22,19 @@ module Basic4
       connection keep-alive proxy-authenticate proxy-authorization
       te trailer transfer-encoding upgrade
     ].freeze
+
+    # Identity headers the gateway derives from the JWT. Any client-supplied
+    # copies are dropped so a caller can't spoof identity to the backend.
+    IDENTITY_HEADERS = %w[X-User-Id X-User-Role X-User-Step].freeze
+
+    # Decodes a bearer token from this request, or nil. Exposed for tests.
+    def self.decode_jwt(token, secret = jwt_secret)
+      Basic4::JWT.decode(token, secret)
+    end
+
+    def self.jwt_secret
+      ENV.fetch("JWT_SECRET", "dev-insecure-secret-change-me")
+    end
 
     # ── static front-end (served by the gateway itself) ───────────
     get("/")       { erb :browse }
@@ -74,6 +88,9 @@ module Basic4
           next unless key.start_with?("HTTP_")
           name = key.sub(/\AHTTP_/, "").split("_").map(&:capitalize).join("-")
           next if HOP_BY_HOP.include?(name.downcase)
+          # Never forward a client-supplied identity header — those are the
+          # gateway's to set, from the verified token (below).
+          next if IDENTITY_HEADERS.any? { |h| h.casecmp?(name) }
           # Preserve the client's Host (e.g. localhost:8080) rather than letting
           # net/http substitute the backend address — the backend's host
           # authorization permits localhost but not the internal service name.
@@ -81,6 +98,21 @@ module Basic4
         end
         upstream["X-Forwarded-Host"] = request.host_with_port
         upstream["X-Forwarded-For"]  = request.ip
+        forward_identity(upstream)
+      end
+
+      # Translate a valid bearer token into trusted identity headers. An absent,
+      # malformed, or expired token simply yields no identity — the backend then
+      # enforces its own auth (401/403). The gateway never rejects here, so
+      # public routes keep working even with a stale token.
+      def forward_identity(upstream)
+        header = request.env["HTTP_AUTHORIZATION"].to_s
+        token  = header[/\ABearer\s+(.+)\z/i, 1]
+        claims = token && Basic4::Gateway.decode_jwt(token)
+        return unless claims
+        upstream["X-User-Id"]   = claims["sub"].to_s
+        upstream["X-User-Role"] = claims["role"].to_s
+        upstream["X-User-Step"] = claims["step"].to_s
       end
 
       def copy_response(response)

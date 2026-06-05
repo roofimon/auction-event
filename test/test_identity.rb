@@ -5,20 +5,22 @@ class TestIdentity < Minitest::Test
 
   # ── login ────────────────────────────────────────────────────────
 
-  def test_login_success_establishes_session
+  def test_login_success_returns_user_and_token
     signup!
-    post "/api/signout"
-    post_json "/api/login", email: "ada@example.com", password: "password1"
+    signout!
+    login!(email: "ada@example.com", password: "password1")
     assert_equal 200, last_response.status
-    assert_equal "ada@example.com", JSON.parse(last_response.body).dig("user", "email")
+    body = JSON.parse(last_response.body)
+    assert_equal "ada@example.com", body.dig("user", "email")
+    refute_nil body["token"] # login issues a JWT
 
-    get "/api/me"
+    get "/api/me" # the gateway-forwarded identity (set by login!) is honored
     assert_equal 200, last_response.status
   end
 
   def test_login_wrong_password_returns_401_generic
     signup!
-    post "/api/signout"
+    signout!
     post_json "/api/login", email: "ada@example.com", password: "wrong-password"
     assert_equal 401, last_response.status
     body = JSON.parse(last_response.body)
@@ -36,7 +38,7 @@ class TestIdentity < Minitest::Test
 
   def test_login_preserves_onboarding_step
     signup!
-    post "/api/signout"
+    signout!
     post_json "/api/login", email: "ada@example.com", password: "password1"
     assert_equal "verify_email", JSON.parse(last_response.body).dig("user", "step")
   end
@@ -72,11 +74,11 @@ class TestIdentity < Minitest::Test
     patch_json "/api/profile", new_password: "newpassword1", current_password: "password1"
     assert_equal 200, last_response.status
 
-    post "/api/signout"
+    signout!
     post_json "/api/login", email: "ada@example.com", password: "newpassword1"
     assert_equal 200, last_response.status
 
-    post "/api/signout"
+    signout!
     post_json "/api/login", email: "ada@example.com", password: "password1"
     assert_equal 401, last_response.status
   end
@@ -97,7 +99,7 @@ class TestIdentity < Minitest::Test
 
   def test_patch_email_rejects_duplicate
     complete_onboarding!(email: "ada@example.com")
-    post "/api/signout"
+    signout!
     signup!(email: "second@example.com", password: "password1", name: "Second")
     patch_json "/api/profile", email: "ada@example.com", current_password: "password1"
     assert_equal 422, last_response.status
@@ -113,7 +115,7 @@ class TestIdentity < Minitest::Test
 
   def test_forgot_password_issues_token_for_existing_user
     user = signup!
-    post "/api/signout"
+    signout!
     post_json "/api/password/forgot", email: "ada@example.com"
     assert_equal 200, last_response.status
     refute_nil stored_reset_token(user["id"])
@@ -127,7 +129,7 @@ class TestIdentity < Minitest::Test
 
   def test_reset_password_with_valid_token_changes_password
     user = signup!
-    post "/api/signout"
+    signout!
     post_json "/api/password/forgot", email: "ada@example.com"
     token = stored_reset_token(user["id"])
 
@@ -138,7 +140,7 @@ class TestIdentity < Minitest::Test
     post_json "/api/login", email: "ada@example.com", password: "fresh-secret"
     assert_equal 200, last_response.status
 
-    post "/api/signout"
+    signout!
     post_json "/api/login", email: "ada@example.com", password: "password1"
     assert_equal 401, last_response.status
   end
@@ -151,7 +153,7 @@ class TestIdentity < Minitest::Test
 
   def test_reset_password_rejects_expired_token
     user = signup!
-    post "/api/signout"
+    signout!
     post_json "/api/password/forgot", email: "ada@example.com"
     token = stored_reset_token(user["id"])
 
@@ -167,7 +169,7 @@ class TestIdentity < Minitest::Test
 
   def test_reset_password_rejects_short_new_password
     user = signup!
-    post "/api/signout"
+    signout!
     post_json "/api/password/forgot", email: "ada@example.com"
     token = stored_reset_token(user["id"])
 

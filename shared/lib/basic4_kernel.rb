@@ -5,3 +5,4 @@
 # land). Domain aggregates and presenters are NOT here — each belongs to its
 # owning service.
 require_relative "basic4_kernel/result"
+require_relative "basic4_kernel/jwt"

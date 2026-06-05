@@ -10,12 +10,17 @@ Requires Ruby `4.0.5` (see `.ruby-version`). Also runs on **JRuby 10.0.5.0**
 
 > **Microservices migration in progress.** This app is being restructured from a
 > modular monolith into per-sub-domain services behind an API gateway (see
-> `plan-to-restructure-to-woolly-phoenix.md`). **Phase 0 (done):** an API
-> **gateway** (`gateway/`) now serves the front-end (SPA/`/browse`/`/admin`) and
-> reverse-proxies `/api/*` to the monolith. Run the stack and hit
-> **`http://localhost:8080`** (the gateway); the monolith still answers on `:4567`
-> behind it. Remaining phases extract Identity, the workflow services + a NATS
-> bus, and Auction/Bidding, then retire the monolith.
+> `plan-to-restructure-to-woolly-phoenix.md`). Run the stack and hit
+> **`http://localhost:8080`** (the gateway); the monolith answers on `:4567` behind it.
+>
+> - **Phase 0 (done):** an API **gateway** (`gateway/`) serves the front-end
+>   (SPA/`/browse`/`/admin`) and reverse-proxies `/api/*` to the monolith.
+> - **Phase 1 (done):** **stateless JWT auth**. Login/signup return a token (the
+>   monolith signs it; the gateway verifies it and forwards trusted `X-User-*`
+>   headers, stripping any client-supplied ones). Cookie sessions are gone; the
+>   SPA sends a bearer token. `JWT_SECRET` is shared by app + gateway.
+> - **Remaining:** extract Identity, the workflow services + a NATS bus, and
+>   Auction/Bidding, then retire the monolith.
 
 ---
 
@@ -173,7 +178,7 @@ isn't implemented — `parallel_greet` is library code, not used by the API.
 | POST   | `/api/signout`                     | session | —                                               |
 | GET    | `/api/health`                      | none    | —                                               |
 
-All responses are JSON (except `/browse`). Validation failures return `422` with `{ error, field }`. The session cookie is set on successful signup. **Auth column:** `session` = signed in (`401` otherwise); `seller` = signed in **and** `role == "seller"` (`403` otherwise, via `require_seller!`); `admin` = signed in **and** `role == "admin"` (`403` otherwise, via `require_admin!`).
+All responses are JSON. Validation failures return `422` with `{ error, field }`. Signup/login (and every endpoint that returns a user) include a fresh `token` (JWT); the client sends it as `Authorization: Bearer <token>`. The gateway verifies it and forwards `X-User-Id`/`X-User-Role`/`X-User-Step` to the backend. **Auth column:** `session` = a valid token is present (`401` otherwise); `seller` = token **and** `role == "seller"` (`403` otherwise, via `require_seller!`); `admin` = token **and** `role == "admin"` (`403` otherwise, via `require_admin!`).
 
 ---
 

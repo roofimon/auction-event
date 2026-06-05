@@ -14,7 +14,7 @@ module Basic4
     get "/api/me" do
       user = current_user
       halt 401, json(error: "not signed in") unless user
-      json user: Present.call(user)
+      json_user(user)
     end
 
     # ── pre-signup ────────────────────────────────────────────────
@@ -36,10 +36,7 @@ module Basic4
           email: body["email"], password: body["password"], name: body["name"]
         )
       )
-      respond_with(result, success_status: 201) do |user|
-        session[:user_id] = user.id
-        json user: Present.call(user)
-      end
+      respond_with(result, success_status: 201) { |user| json_user(user) }
     end
 
     post "/api/login" do
@@ -47,10 +44,7 @@ module Basic4
       result = Basic4::Identity::Application::AuthenticateUser.call(
         Basic4::Identity::Application::Inputs::Login.new(email: body["email"], password: body["password"])
       )
-      respond_with(result, failure_status: 401) do |user|
-        session[:user_id] = user.id
-        json user: Present.call(user)
-      end
+      respond_with(result, failure_status: 401) { |user| json_user(user) }
     end
 
     # ── onboarding ────────────────────────────────────────────────
@@ -59,22 +53,22 @@ module Basic4
       require_user!
       body = json_body
       result = Basic4::VerifyToken::Application::VerifyEmailToken.call(
-        session[:user_id], token: body["token"]
+        user_id, token: body["token"]
       )
-      respond_with(result) { |user| json user: Present.call(user) }
+      respond_with(result) { |user| json_user(user) }
     end
 
     post "/api/onboarding/resend-token" do
       require_user!
-      result = Basic4::VerifyToken::Application::ResendEmailToken.call(session[:user_id])
-      respond_with(result) { |user| json user: Present.call(user) }
+      result = Basic4::VerifyToken::Application::ResendEmailToken.call(user_id)
+      respond_with(result) { |user| json_user(user) }
     end
 
     post "/api/onboarding/shipping-address" do
       require_user!
       body = json_body
       result = Basic4::BuyerOnboarding::Application::SaveShippingAddress.call(
-        session[:user_id],
+        user_id,
         Basic4::BuyerOnboarding::Application::Inputs::ShippingAddress.new(
           line1:       body["line1"],
           line2:       body["line2"],
@@ -84,20 +78,20 @@ module Basic4
           country:     body["country"]
         )
       )
-      respond_with(result) { |user| json user: Present.call(user) }
+      respond_with(result) { |user| json_user(user) }
     end
 
     post "/api/onboarding/become-seller" do
       require_user!
-      result = Basic4::CreditScoring::Application::StartSellerApplication.call(session[:user_id])
-      respond_with(result) { |user| json user: Present.call(user) }
+      result = Basic4::CreditScoring::Application::StartSellerApplication.call(user_id)
+      respond_with(result) { |user| json_user(user) }
     end
 
     post "/api/onboarding/credit-score" do
       require_user!
       body = json_body
       result = Basic4::CreditScoring::Application::ComputeCreditScore.call(
-        session[:user_id],
+        user_id,
         Basic4::CreditScoring::Application::Inputs::CreditScoreSubmission.new(
           income:        body["income"],
           employment:    body["employment"],
@@ -105,7 +99,7 @@ module Basic4
           history_years: body["history_years"]
         )
       )
-      respond_with(result) { |user| json user: Present.call(user) }
+      respond_with(result) { |user| json_user(user) }
     end
 
     # ── public catalog ────────────────────────────────────────────
@@ -119,7 +113,7 @@ module Basic4
       require_user!
       body = json_body
       result = Basic4::ProductAuction::Application::PlaceBid.call(
-        session[:user_id], params["id"], body["amount_cents"]
+        user_id, params["id"], body["amount_cents"]
       )
       respond_with(result) { |product| json product: PresentProduct.call(product) }
     end
@@ -130,7 +124,7 @@ module Basic4
       require_seller!
       body = json_body
       result = Basic4::ProductAuction::Application::ListProductForAuction.call(
-        session[:user_id], product_input(body)
+        user_id, product_input(body)
       )
       respond_with(result, success_status: 201) { |product| json product: PresentProduct.call(product) }
     end
@@ -139,7 +133,7 @@ module Basic4
       require_seller!
       body = json_body
       result = Basic4::ProductAuction::Application::UpdateAuction.call(
-        session[:user_id], params["id"], product_input(body)
+        user_id, params["id"], product_input(body)
       )
       respond_with(result) { |product| json product: PresentProduct.call(product) }
     end
@@ -147,7 +141,7 @@ module Basic4
     post "/api/products/:id/start" do
       require_seller!
       result = Basic4::ProductAuction::Application::StartAuction.call(
-        session[:user_id], params["id"]
+        user_id, params["id"]
       )
       respond_with(result) { |product| json product: PresentProduct.call(product) }
     end
@@ -155,7 +149,7 @@ module Basic4
     post "/api/products/:id/stop" do
       require_seller!
       result = Basic4::ProductAuction::Application::StopAuction.call(
-        session[:user_id], params["id"]
+        user_id, params["id"]
       )
       respond_with(result) { |product| json product: PresentProduct.call(product) }
     end
@@ -165,7 +159,7 @@ module Basic4
       file = params["file"]
       halt 422, json(error: "no file uploaded", field: "image") unless file.is_a?(Hash) && file[:tempfile]
       result = Basic4::ProductAuction::Application::UploadImage.call(
-        session[:user_id],
+        user_id,
         io:           file[:tempfile],
         content_type: file[:type],
         size:         file[:tempfile].size
@@ -175,7 +169,7 @@ module Basic4
 
     get "/api/products/mine" do
       require_seller!
-      products = Basic4::ProductAuction::Application::ListMyAuctions.call(session[:user_id])
+      products = Basic4::ProductAuction::Application::ListMyAuctions.call(user_id)
       json products: products.map { |product| PresentProduct.call(product) }
     end
 
@@ -185,7 +179,7 @@ module Basic4
       found = Basic4::ProductAuction::Application::ShowAuction.call(params["id"])
       halt 404, json(error: "not found") unless found
       json product: PresentProduct.call(found[:product]),
-           bids:    found[:bids].map { |bid| PresentBid.call(bid, viewer_id: session[:user_id]) }
+           bids:    found[:bids].map { |bid| PresentBid.call(bid, viewer_id: user_id) }
     end
 
     # ── admin (back office) ───────────────────────────────────────
@@ -204,7 +198,7 @@ module Basic4
       require_user!
       body = json_body
       result = Basic4::Identity::Application::UpdateProfile.call(
-        session[:user_id],
+        user_id,
         Basic4::Identity::Application::Inputs::ProfileUpdate.new(
           name:             body["name"],
           email:            body["email"],
@@ -212,7 +206,7 @@ module Basic4
           new_password:     body["new_password"]
         )
       )
-      respond_with(result) { |user| json user: Present.call(user) }
+      respond_with(result) { |user| json_user(user) }
     end
 
     post "/api/password/forgot" do
@@ -234,9 +228,10 @@ module Basic4
     end
 
     # ── session ───────────────────────────────────────────────────
+    # Stateless now: the client simply discards its token. Kept so the SPA has
+    # a sign-out endpoint to call (and for symmetry / future audit hooks).
 
     post "/api/signout" do
-      session.clear
       json ok: true
     end
   end

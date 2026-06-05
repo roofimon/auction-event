@@ -3,6 +3,8 @@ require "sinatra/json"
 require "json"
 require "dotenv/load" if File.exist?(File.expand_path("../.env", __FILE__))
 
+require_relative "shared/lib/basic4_kernel/jwt"
+
 require_relative "lib/basic4/shared/shared"
 require_relative "lib/basic4/shared/db"
 require_relative "lib/basic4/shared/result"
@@ -56,8 +58,6 @@ module Basic4
     set :root, File.expand_path("..", __FILE__)
     set :public_folder, File.expand_path("../public", __FILE__)
     set :views, File.expand_path("../views", __FILE__)
-    enable :sessions
-    set :session_secret, ENV.fetch("SESSION_SECRET", SecureRandom.hex(32))
 
     Present = Basic4::UserPresenter
     PresentProduct = Basic4::ProductPresenter
@@ -92,23 +92,50 @@ module Basic4
         halt 400, json(error: "invalid JSON")
       end
 
+      # Identity is established by the gateway, which validates the JWT and
+      # forwards these trusted headers. The monolith no longer keeps sessions;
+      # role/step gates read the forwarded claims (no per-request DB lookup).
+      def user_id   = request.env["HTTP_X_USER_ID"]
+      def user_role = request.env["HTTP_X_USER_ROLE"]
+      def user_step = request.env["HTTP_X_USER_STEP"]
+
+      # The full aggregate, loaded only when an endpoint actually needs it
+      # (e.g. /api/me, profile edits) — not for plain authorization checks.
       def current_user
-        return nil unless session[:user_id]
-        Basic4::Container.production[:user_repository].find_by_id(session[:user_id])
+        uid = user_id
+        uid && Basic4::Container.production[:user_repository].find_by_id(uid)
       end
 
       def require_user!
-        halt 401, json(error: "not signed in") unless session[:user_id]
+        halt 401, json(error: "not signed in") unless user_id
       end
 
       def require_seller!
         require_user!
-        halt 403, json(error: "become a seller first") unless current_user&.role == "seller"
+        halt 403, json(error: "become a seller first") unless user_role == "seller"
       end
 
       def require_admin!
         require_user!
-        halt 403, json(error: "admins only") unless current_user&.role == "admin"
+        halt 403, json(error: "admins only") unless user_role == "admin"
+      end
+
+      def jwt_secret = ENV.fetch("JWT_SECRET", "dev-insecure-secret-change-me")
+
+      # Mints a fresh identity token from the user's current claims. Returned in
+      # the body of every endpoint that creates or changes a user, so the SPA
+      # always holds an up-to-date token (role/step changes take effect at once).
+      def issue_token(user)
+        Basic4::JWT.encode(
+          { sub: user.id, role: user.role, step: user.step, email: user.email },
+          jwt_secret
+        )
+      end
+
+      # Standard envelope for endpoints that return a user: the presented user
+      # plus a refreshed token.
+      def json_user(user)
+        json user: Present.call(user), token: issue_token(user)
       end
 
       def product_input(body)

@@ -37,6 +37,8 @@ services:
         condition: service_started
     environment:
       BACKEND_URL: http://app:4567
+      # Must match the app's JWT_SECRET — the gateway verifies what the app signs.
+      JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-change-me}
       RACK_ENV: development
       PORT: 8080
     ports:
@@ -58,7 +60,8 @@ services:
     environment:
       MONGO_URL: mongodb://mongo:27017
       MONGO_DB: basic4_onboarding
-      SESSION_SECRET: ${SESSION_SECRET:-change-me-in-production-this-is-only-a-development-placeholder-secret}
+      # Signs identity tokens; the gateway verifies them with the same secret.
+      JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-change-me}
       # development so static assets get Cache-Control: no-cache (browser always
       # revalidates -> live JS/CSS edits show without a manual hard-refresh).
       RACK_ENV: development

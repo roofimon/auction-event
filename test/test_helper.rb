@@ -33,9 +33,36 @@ module TestHelper
     put path, payload.to_json, "CONTENT_TYPE" => "application/json"
   end
 
+  # Auth is header-based now: in production the gateway validates the JWT and
+  # forwards X-User-*; these helpers play the gateway's part by setting those
+  # headers (persisted across requests by rack-test) from a user hash. Call
+  # after any step that changes role/step so the forwarded claims stay current.
+  def auth_as(user)
+    return user unless user
+    header "X-User-Id",   user["id"]
+    header "X-User-Role", user["role"]
+    header "X-User-Step", user["step"]
+    user
+  end
+
+  def auth_from_response
+    auth_as(JSON.parse(last_response.body)["user"])
+  end
+
+  def signout!
+    header "X-User-Id",   nil
+    header "X-User-Role", nil
+    header "X-User-Step", nil
+  end
+
+  def login!(email: "ada@example.com", password: "password1")
+    post_json "/api/login", email: email, password: password
+    auth_from_response
+  end
+
   def signup!(email: "ada@example.com", password: "password1", name: "Ada")
     post_json "/api/signup", email: email, password: password, name: name
-    JSON.parse(last_response.body)["user"]
+    auth_from_response
   end
 
   SHIP = {
@@ -48,17 +75,19 @@ module TestHelper
   def complete_onboarding!(email: "ada@example.com", password: "password1", name: "Ada")
     user = signup!(email: email, password: password, name: name)
     post_json "/api/onboarding/verify-email", token: stored_token(user["id"])
+    auth_from_response
     post_json "/api/onboarding/shipping-address", SHIP
-    JSON.parse(last_response.body)["user"]
+    auth_from_response
   end
 
   # Buyer onboarding + the "become a seller" upgrade. Returns a seller.
   def complete_seller_onboarding!(email: "ada@example.com", password: "password1", name: "Ada")
     complete_onboarding!(email: email, password: password, name: name)
     post_json "/api/onboarding/become-seller"
+    auth_from_response
     post_json "/api/onboarding/credit-score",
               income: 80_000, employment: "employed", debt: 10_000, history_years: 5
-    JSON.parse(last_response.body)["user"]
+    auth_from_response
   end
 
   # Seeds a back-office admin straight through the container (admins are never
@@ -79,8 +108,7 @@ module TestHelper
   # Seeds an admin and signs in as them. Returns the presented user.
   def sign_in_admin!(email: "admin@example.com", password: "password1")
     create_admin!(email: email, password: password)
-    post_json "/api/login", email: email, password: password
-    JSON.parse(last_response.body)["user"]
+    login!(email: email, password: password)
   end
 
   def stored_token(user_id)

@@ -112,7 +112,7 @@ class TestProductAuction < Minitest::Test
     post_json "/api/products", VALID
     id = JSON.parse(last_response.body).dig("product", "id")
 
-    post "/api/signout"
+    signout!
     put_json "/api/products/#{id}", VALID.merge(title: "Nope")
     assert_equal 401, last_response.status
   end
@@ -166,7 +166,7 @@ class TestProductAuction < Minitest::Test
   def test_start_requires_a_session
     complete_seller_onboarding!
     id = create_draft!
-    post "/api/signout"
+    signout!
     post_json "/api/products/#{id}/start"
     assert_equal 401, last_response.status
   end
@@ -203,11 +203,11 @@ class TestProductAuction < Minitest::Test
     post_json "/api/products/#{id}/bid", amount_cents: 5000 # works while live
     assert_equal 200, last_response.status
 
-    post_json "/api/login", email: "owner@example.com", password: "password1" # back to the seller
+    login!(email: "owner@example.com", password: "password1") # back to the seller
     post_json "/api/products/#{id}/stop"
     assert_equal 200, last_response.status
 
-    post_json "/api/login", email: "buyer@example.com", password: "password1" # back to the buyer
+    login!(email: "buyer@example.com", password: "password1") # back to the buyer
     post_json "/api/products/#{id}/bid", amount_cents: 9000
     assert_equal 422, last_response.status
     assert_equal "status", JSON.parse(last_response.body)["field"]
@@ -242,7 +242,7 @@ class TestProductAuction < Minitest::Test
   def test_stop_requires_a_session
     complete_seller_onboarding!
     id = live_auction!
-    post "/api/signout"
+    signout!
     post_json "/api/products/#{id}/stop"
     assert_equal 401, last_response.status
   end
@@ -261,7 +261,7 @@ class TestProductAuction < Minitest::Test
     complete_seller_onboarding!(email: "bob@example.com")
     post_json "/api/products", VALID.merge(title: "Bob chair")
 
-    post "/api/signout" # browse with no session at all
+    signout! # browse with no session at all
     get "/api/products"
     assert_equal 200, last_response.status
     titles = JSON.parse(last_response.body)["products"].map { |p| p["title"] }

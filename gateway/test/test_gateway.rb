@@ -53,4 +53,17 @@ class TestGateway < Minitest::Test
     assert_equal 502, last_response.status
     assert_includes last_response.body, "backend unreachable"
   end
+
+  # ── JWT → identity translation ──────────────────────────────────
+  def test_decode_jwt_roundtrip
+    token = Basic4::JWT.encode({ sub: "u1", role: "admin", step: "done" }, Basic4::Gateway.jwt_secret)
+    claims = Basic4::Gateway.decode_jwt(token)
+    assert_equal "u1", claims["sub"]
+    assert_equal "admin", claims["role"]
+  end
+
+  def test_decode_jwt_rejects_tampered
+    token = Basic4::JWT.encode({ sub: "u1" }, Basic4::Gateway.jwt_secret)
+    assert_nil Basic4::Gateway.decode_jwt("#{token}x")
+  end
 end
