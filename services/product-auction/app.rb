@@ -8,7 +8,7 @@ require "dotenv/load" if File.exist?(File.expand_path("../.env", __FILE__))
 # X-User-* headers. Bid history is composed from bidding over HTTP, and the
 # product's denormalized current bid is updated from BidPlaced events.
 
-require_relative "shared/lib/basic4_kernel/events"
+require_relative "lib/events"
 
 require_relative "lib/basic4/shared/shared"
 require_relative "lib/basic4/shared/db"

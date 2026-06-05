@@ -1,5 +1,5 @@
 require "minitest/autorun"
-require_relative "../shared/lib/basic4_kernel/jwt"
+require_relative "../lib/basic4_kernel/jwt"
 
 class TestJWT < Minitest::Test
   SECRET = "test-secret"

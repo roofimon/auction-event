@@ -94,11 +94,9 @@ services:
       - ./services/identity:/app
 
   # product-auction service — owns the products store; composes bid history from
-  # the bidding service and folds BidPlaced events into its read-model. (This is
-  # the former monolith, now scoped to products; it still lives at the repo root
-  # and is relocated under services/ in the final cleanup.)
+  # the bidding service and folds BidPlaced events into its read-model.
   product-auction:
-    build: .
+    build: ./services/product-auction
     restart: unless-stopped
     depends_on:
       mongo:
@@ -125,7 +123,7 @@ services:
     volumes:
       # Live-mount the source so edits show without rebuilding the image.
       # Ruby changes need `docker compose restart product-auction`.
-      - .:/app
+      - ./services/product-auction:/app
       # Keep gems in their own volume so the bind-mount above doesn't hide them.
       - bundle_cache:/usr/local/bundle
 

@@ -27,14 +27,14 @@ Requires Ruby `4.0.5` (see `.ruby-version`). Also runs on **JRuby 10.0.5.0**
 >   domain events; a standalone **events-logger** consumer logs them
 >   (`docker compose logs -f events-logger`).
 > - **Phase 4 (done):** the auction context is split into **product-auction**
->   (`:4567`, owns products) and **bidding** (`services/bidding`, `:4003`, owns
->   bids). Bidding validates a bid against a sync read of product state and
->   publishes **`BidPlaced`**; product-auction **subscribes** and folds it into
->   its denormalized current bid (the eventual-consistency showcase), and
->   composes auction-detail bid history from bidding. The gateway routes the bid
->   POST to bidding, auth to identity, everything else to product-auction.
-> - **Remaining (Phase 5):** relocate product-auction under `services/` and final
->   docs/cleanup.
+>   (`:4567`, owns products) and **bidding** (`:4003`, owns bids). Bidding
+>   validates against a sync read of product state and publishes **`BidPlaced`**;
+>   product-auction **subscribes** and folds it into its denormalized current bid
+>   (the eventual-consistency showcase), and composes auction-detail bid history
+>   from bidding.
+> - **Phase 5 (done):** product-auction relocated under `services/`; every
+>   service lives in `services/` (or `gateway/`), the repo root holds only the
+>   shared kernel, compose, and the legacy utility library. **Migration complete.**
 
 Services: **gateway** `:8080` · **identity** (accounts) `:4001` · **product-auction**
 `:4567` · **bidding** `:4003` · **nats** `:4222` · **events-logger** · mongo · minio.
@@ -200,123 +200,92 @@ All responses are JSON. Validation failures return `422` with `{ error, field }`
 
 ---
 
-## Project layout
+## Architecture (microservices)
 
-The web app is organized as **five sub-domains** (bounded contexts) on top of a
-single hexagonal **shared kernel**. The kernel owns cross-cutting concerns —
-the `Basic4::User` aggregate, `Basic4::Result`, the Mongo connection, ports, and
-production adapters — while each sub-domain owns its own use cases. URL →
-handler mapping lives in `routes.rb`; `app.rb` owns Sinatra setup and helpers.
+The app is a **monorepo of small Ruby/Sinatra services** behind an API gateway,
+wired together with `docker compose`. Each service keeps the original
+**hexagonal** shape internally (application use-cases, ports, infrastructure
+adapters, a `Container` composition root) and owns its own data.
 
 ```
 .
-├── app.rb                                 Sinatra setup + helpers (respond_with, current_user, json_body)
-├── routes.rb                              URL → handler mapping (reopens Basic4::OnboardingApp)
-├── config.ru                              Rack entry
-├── lib/
-│   ├── basic4.rb                          Library module (greet / parallel_greet / report)
-│   └── basic4/
-│       ├── shared/                        SHARED KERNEL — Basic4::* top-level types
-│       │   ├── shared.rb                  Namespace index (declares all sub-domain modules)
-│       │   ├── result.rb                  Basic4::Result — Success/Failure + Chain mixin
-│       │   ├── db.rb                      Basic4::DB — Mongo client + index setup
-│       │   ├── user.rb                    Basic4::User aggregate + EmailVerification, CreditScoreSnapshot, PasswordReset value objects; constants; behaviors returning Result<User>
-│       │   ├── user_presenter.rb          Basic4::UserPresenter — Basic4::User → public Hash
-│       │   ├── ports/                     Abstract interfaces (DuplicateEmail lives in user_repository.rb)
-│       │   │   ├── user_repository.rb
-│       │   │   ├── password_hasher.rb
-│       │   │   ├── token_generator.rb
-│       │   │   ├── notifier.rb
-│       │   │   └── clock.rb
-│       │   ├── infrastructure/            Concrete adapters — only place that knows Mongo / BCrypt / SecureRandom / $stdout / Time
-│       │   │   ├── mongo_user_repository.rb
-│       │   │   ├── bcrypt_password_hasher.rb
-│       │   │   ├── secure_random_token_generator.rb
-│       │   │   ├── stdout_notifier.rb
-│       │   │   └── system_clock.rb
-│       │   └── container.rb               Composition root — Basic4::Container.production returns the port→adapter map
-│       ├── check_existing/                SUB-DOMAIN 1 — pre-signup uniqueness check
-│       │   └── application/
-│       │       ├── inputs.rb              Inputs::CheckEmail
-│       │       └── check_email.rb         .call(input, container:) → Result.success({ exists: Boolean })
-│       ├── register/                      SUB-DOMAIN 2 — signing up
-│       │   └── application/
-│       │       ├── inputs.rb              Inputs::Signup
-│       │       └── register_user.rb       .call(input, container:) — .map/.bind/.tap_ok pipeline
-│       ├── verify_token/                  SUB-DOMAIN 3 — email verification flow
-│       │   └── application/
-│       │       ├── verify_email_token.rb  .call(user_id, token:, container:)
-│       │       └── resend_email_token.rb  .call(user_id, container:)
-│       ├── credit_scoring/                SUB-DOMAIN 4 — credit-score computation
-│       │   ├── domain/scoring.rb          Pure score calculator (Basic4::CreditScoring::Domain::Scoring) + InvalidInput
-│       │   └── application/
-│       │       ├── inputs.rb              Inputs::CreditScoreSubmission
-│       │       └── compute_credit_score.rb
-│       └── identity/                      SUB-DOMAIN 5 — login / profile / password reset
-│           └── application/
-│               ├── inputs.rb              Inputs::Login, ProfileUpdate, PasswordResetRequest, PasswordResetSubmit
-│               ├── authenticate_user.rb
-│               ├── update_profile.rb
-│               ├── request_password_reset.rb     Boolean return, no leak
-│               └── reset_password.rb
-├── views/index.erb                        Vue 3 mount + Inter font (loads app.js as ES module)
-├── public/
-│   ├── css/style.css                      Coinbase-themed styles
-│   └── js/                                Vue 3 SPA as native ES modules
-│       ├── app.js                         Entry — installs subscribers, mounts App, routes by step + authMode
-│       ├── api.js                         fetch wrapper + STEPS constant
-│       ├── store.js                       Reactive state singleton + form helpers
-│       ├── actions.js                     Side-effecting actions; emits domain events on each success
-│       ├── events.js                      Tiny pub/sub bus — on(fn), emit(name, payload)
-│       ├── subscribers/
-│       │   └── console-logger.js          install() registers a console.log listener for every event
-│       └── components/                    One screen per file
-│           ├── signup-screen.js
-│           ├── login-screen.js
-│           ├── password-forgot-screen.js
-│           ├── password-reset-screen.js
-│           ├── verify-email-screen.js
-│           ├── credit-scoring-screen.js
-│           ├── edit-profile-screen.js
-│           └── dashboard-screen.js
-├── test/
-│   ├── test_helper.rb                     Shared rack-test setup + helpers
-│   ├── test_basic4.rb                     Library tests
-│   ├── test_scoring.rb                    Scoring engine unit tests
-│   ├── test_identity.rb                   Signup, login, profile, password reset
-│   └── test_onboarding.rb                 Verify-email, resend, credit-score step
-├── Dockerfile                             ruby:4.0.5-slim image
-├── docker-compose.yml                     app + mongo + healthcheck
-└── .env.example
+├── gateway/                 API gateway / BFF (:8080)
+│   ├── app.rb               serves the SPA/browse/admin static; reverse-proxies /api/*
+│   │                        by path (auth→identity, bid→bidding, rest→product-auction);
+│   │                        validates the JWT and forwards trusted X-User-* headers
+│   ├── lib/jwt.rb           vendored kernel JWT (verify)
+│   └── public/ views/       the Vue 3 SPA + storefront + admin console
+├── services/
+│   ├── identity/            Accounts service (:4001, DB basic4_identity)
+│   │   ├── owns the users store; signup, check-existing, onboarding,
+│   │   │ credit-scoring, login, profile, password; ISSUES the JWT;
+│   │   │ publishes user-lifecycle events
+│   │   ├── lib/basic4/{shared,register,check_existing,verify_token,
+│   │   │                buyer_onboarding,credit_scoring,identity}/
+│   │   └── bin/create_admin seed/promote a back-office admin
+│   ├── product-auction/     Products service (:4567, DB basic4_auction)
+│   │   ├── list/edit/start/stop/browse/mine/admin + image upload (MinIO)
+│   │   ├── composes auction detail (product + bids) from bidding over HTTP
+│   │   ├── lib/bid_subscriber.rb  consumes BidPlaced → ApplyBid (read-model)
+│   │   └── lib/basic4/{shared,product_auction}/
+│   ├── bidding/             Bidding service (:4003, DB basic4_bidding)
+│   │   ├── owns the bids store + bid rules; validates against a read of
+│   │   │ product state; publishes BidPlaced
+│   │   └── lib/basic4/{shared,bidding}/
+│   └── events-logger/       standalone NATS consumer — logs every basic4.* event
+├── shared/                  basic4_kernel path gem — Result, JWT, events publisher
+│                            (vendored into each service whose Docker context excludes it)
+├── docker-compose.yml       gateway · identity · product-auction · bidding ·
+│                            nats · events-logger · mongo · minio
+├── lib/basic4.rb  bin/      legacy utility library (greet / parallel_greet / report)
+└── test/test_basic4.rb      ↳ its test (root `rake test`)
 ```
+
+**Communication.** Synchronous REST where a decision needs another service's
+current state (bidding → product-auction to validate a bid; product-auction →
+bidding to compose bid history). Asynchronous **events over NATS** for fan-out
+and eventual consistency — the headline example: bidding publishes `BidPlaced`,
+product-auction subscribes and folds it into the product's denormalized current
+bid. `events-logger` logs the whole stream.
+
+**Auth.** Identity issues a stateless HS256 JWT (claims: `sub`, `role`, `step`,
+`email`, `name`). The gateway verifies it, strips any client-supplied identity
+headers, and forwards `X-User-Id/Role/Step/Name`. Services trust those headers;
+`JWT_SECRET` is shared.
 
 ---
 
 ## Tests
 
-```bash
-rake test
-```
+Each service has its own suite (`rack-test` against a live MongoDB, auto-skipping
+when Mongo is unreachable). The kernel and the legacy library are tested at their
+own roots.
 
-- `test_basic4.rb` and `test_credit_scoring.rb` have no external dependencies.
-- `test_onboarding_app.rb` uses `rack-test` against a live MongoDB (`MONGO_DB=basic4_onboarding_test`); it auto-skips when Mongo isn't reachable.
+```bash
+(cd services/identity        && bundle exec rake test)
+(cd services/product-auction && bundle exec rake test)
+(cd services/bidding         && bundle exec rake test)
+(cd gateway                  && bundle exec rake test)
+(cd shared && ruby -Ilib -Itest test/test_jwt.rb)   # kernel JWT
+rake test                                            # legacy library
+```
 
 ---
 
 ## CLI utilities
 
-The library ships a few small scripts in `bin/`:
+**Seed a back-office admin** (admins are users, so this lives with Identity):
 
 ```bash
-ruby bin/basic4 "Ruby"                # prints: Hello, Ruby!
-ruby bin/basic4-report input.csv out.txt   # writes a score report + average
-
-# Bootstrap a back-office admin (then sign in at /app and open /admin):
-ADMIN_EMAIL=ops@basic4.test ADMIN_PASSWORD=supersecret bin/create_admin
+cd services/identity
+ADMIN_EMAIL=ops@basic4.test ADMIN_PASSWORD=supersecret MONGO_DB=basic4_identity bin/create_admin
 bin/create_admin ops@basic4.test supersecret "Ops Team"   # positional form
 ```
 
-`bin/basic4-report` expects a CSV with `name,email,score` columns.
-`bin/create_admin` creates the admin (or, if the email already exists, promotes
-that user to `admin` without touching their password). It honors `MONGO_URL` /
-`MONGO_DB` like the app.
+It creates the admin (or, if the email already exists, promotes that user to
+`admin` without touching their password). Honors `MONGO_URL` / `MONGO_DB`. Then
+sign in at `/app` and open `/admin`.
+
+The legacy utility library at the repo root ships `bin/basic4` (`ruby bin/basic4
+"Ruby"` → `Hello, Ruby!`) and `bin/basic4-report input.csv out.txt` (a score
+report from a `name,email,score` CSV) — unrelated to the marketplace.
