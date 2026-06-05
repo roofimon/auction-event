@@ -10,9 +10,11 @@ require_relative "../../shared/container"
 module Basic4::ProductAuction::Application::PlaceBid
   module_function
 
-  def call(bidder_id, product_id, amount_cents, container: Basic4::Container.production)
-    product_repo, bid_repo, user_repo, clock = container.values_at(
-      :product_repository, :bid_repository, :user_repository, :clock
+  # The bidder's display name arrives from the gateway-forwarded identity (the
+  # auction context owns no users), so no user lookup is needed here.
+  def call(bidder_id, bidder_name, product_id, amount_cents, container: Basic4::Container.production)
+    product_repo, bid_repo, clock = container.values_at(
+      :product_repository, :bid_repository, :clock
     )
 
     product = product_repo.find_by_id(product_id)
@@ -23,11 +25,11 @@ module Basic4::ProductAuction::Application::PlaceBid
 
     product.place_bid(bidder_id: bidder_id, amount_cents: amount, now: now)
            .tap_ok { |updated| product_repo.store(updated) }
-           .tap_ok { record_bid(bid_repo, user_repo, product_id, bidder_id, amount, now) }
+           .tap_ok { record_bid(bid_repo, product_id, bidder_id, bidder_name, amount, now) }
   end
 
-  def record_bid(bid_repo, user_repo, product_id, bidder_id, amount, now)
-    bidder_name = user_repo.find_by_id(bidder_id)&.name || "Unknown"
+  def record_bid(bid_repo, product_id, bidder_id, bidder_name, amount, now)
+    bidder_name = bidder_name.to_s.empty? ? "Unknown" : bidder_name
     bid_repo.add(Basic4::Bid.new(
       id:           SecureRandom.uuid,
       product_id:   product_id,

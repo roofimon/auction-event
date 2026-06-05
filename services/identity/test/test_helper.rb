@@ -5,7 +5,7 @@ require "minitest/autorun"
 require "rack/test"
 require_relative "../app"
 
-module IdentityTestHelper
+module TestHelper
   include Rack::Test::Methods
 
   def app
@@ -35,10 +35,50 @@ module IdentityTestHelper
     user
   end
 
+  def auth_from_response
+    auth_as(JSON.parse(last_response.body)["user"])
+  end
+
   def signout!
     header "X-User-Id",   nil
     header "X-User-Role", nil
     header "X-User-Step", nil
+  end
+
+  def login!(email: "ada@example.com", password: "password1")
+    post_json "/api/login", email: email, password: password
+    auth_from_response
+  end
+
+  # ── lifecycle helpers (Identity serves signup + onboarding) ──────
+
+  SHIP = {
+    line1: "1 Market St", city: "San Francisco", region: "CA",
+    postal_code: "94105", country: "US"
+  }.freeze
+
+  def signup!(email: "ada@example.com", password: "password1", name: "Ada")
+    post_json "/api/signup", email: email, password: password, name: name
+    auth_from_response
+  end
+
+  # signup -> verify -> shipping. Returns a done buyer.
+  def complete_onboarding!(email: "ada@example.com", password: "password1", name: "Ada")
+    user = signup!(email: email, password: password, name: name)
+    post_json "/api/onboarding/verify-email", token: stored_token(user["id"])
+    auth_from_response
+    post_json "/api/onboarding/shipping-address", SHIP
+    auth_from_response
+  end
+
+  # Buyer onboarding + the "become a seller" upgrade. Returns a seller.
+  def complete_seller_onboarding!(email: "ada@example.com", password: "password1", name: "Ada")
+    complete_onboarding!(email: email, password: password, name: name)
+    post_json "/api/onboarding/become-seller"
+    auth_from_response
+    post_json "/api/onboarding/credit-score",
+              income: 80_000, employment: "employed", debt: 10_000, history_years: 5
+    auth_from_response
   end
 
   # Seeds a user straight through the repo (Identity owns the store). Builds the

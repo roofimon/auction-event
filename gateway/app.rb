@@ -25,7 +25,7 @@ module Basic4
 
     # Identity headers the gateway derives from the JWT. Any client-supplied
     # copies are dropped so a caller can't spoof identity to the backend.
-    IDENTITY_HEADERS = %w[X-User-Id X-User-Role X-User-Step].freeze
+    IDENTITY_HEADERS = %w[X-User-Id X-User-Role X-User-Step X-User-Name].freeze
 
     # Decodes a bearer token from this request, or nil. Exposed for tests.
     def self.decode_jwt(token, secret = jwt_secret)
@@ -65,7 +65,10 @@ module Basic4
       # service; everything else to the monolith (which sheds routes as further
       # services are extracted). Defaults to the monolith when IDENTITY_URL is
       # unset, so the gateway still works before Identity is deployed.
-      IDENTITY_ROUTES = ["/api/login", "/api/me", "/api/profile", "/api/password/"].freeze
+      IDENTITY_ROUTES = [
+        "/api/login", "/api/me", "/api/profile", "/api/password/",
+        "/api/signup", "/api/check-existing", "/api/onboarding/", "/api/signout"
+      ].freeze
 
       def upstream_for(path)
         IDENTITY_ROUTES.any? { |r| path == r || path.start_with?(r) } ? identity_url : backend_url
@@ -127,6 +130,7 @@ module Basic4
         upstream["X-User-Id"]   = claims["sub"].to_s
         upstream["X-User-Role"] = claims["role"].to_s
         upstream["X-User-Step"] = claims["step"].to_s
+        upstream["X-User-Name"] = claims["name"].to_s
       end
 
       def copy_response(response)

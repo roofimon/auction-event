@@ -21,12 +21,19 @@ Requires Ruby `4.0.5` (see `.ruby-version`). Also runs on **JRuby 10.0.5.0**
 >   token. `JWT_SECRET` is shared by all services.
 > - **Phase 2 (done):** the **Identity service** (`services/identity`, `:4001`) is
 >   extracted — it authenticates credentials, issues JWTs, and owns the users
->   store. The gateway routes `/api/login`, `/api/me`, `/api/profile`,
->   `/api/password/*` to it; the monolith keeps signup/onboarding/products/
->   bidding. (Identity shares the users DB with the monolith during the migration;
->   it gets its own DB once the last writer moves out in Phase 3.)
-> - **Remaining:** extract the workflow services + a NATS bus, and Auction/
->   Bidding, then retire the monolith.
+>   store.
+> - **Phase 3 (done):** Identity absorbs the whole **user lifecycle** (signup,
+>   check-existing, onboarding, credit-scoring) and becomes the **sole users
+>   writer with its own DB** (`basic4_identity`). The monolith is now the
+>   **auction context only** (products/bids/admin) and owns no users — it reads
+>   identity, incl. the bidder's display name, from JWT claims. A **NATS** bus
+>   (`:4222`) carries domain events; both services publish, and a standalone
+>   **events-logger** consumer logs them (`docker compose logs -f events-logger`).
+> - **Remaining:** extract Auction/Bidding into their own services, then retire
+>   the monolith shell.
+
+Services: **gateway** `:8080` · **identity** (accounts) `:4001` · **app** (auction)
+`:4567` · **nats** `:4222` · **events-logger** · mongo · minio.
 
 ---
 

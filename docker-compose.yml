@@ -26,6 +26,24 @@ services:
     volumes:
       - minio_data:/data
 
+  # Message broker — services publish domain events here; events-logger consumes.
+  nats:
+    image: nats:2-alpine
+    restart: unless-stopped
+    ports:
+      - "4222:4222"
+
+  # Async consumer — subscribes to every basic4.* event and logs it.
+  # See its output with: docker compose logs -f events-logger
+  events-logger:
+    build: ./services/events-logger
+    restart: unless-stopped
+    depends_on:
+      nats:
+        condition: service_started
+    environment:
+      NATS_URL: nats://nats:4222
+
   # API gateway / BFF — serves the SPA + storefront + admin and reverse-proxies
   # /api/* to the backend. During the strangler migration BACKEND_URL points at
   # the monolith (app); later phases repoint it at the individual services.
@@ -52,18 +70,22 @@ services:
     volumes:
       - ./gateway:/app
 
-  # Identity service — owns the users store (shared with the monolith during
-  # the migration), authenticates credentials, and issues identity JWTs.
+  # Identity service — sole owner of the users store, authenticates credentials,
+  # issues identity JWTs, and publishes user-lifecycle events. Has its own DB now
+  # that the monolith no longer writes users.
   identity:
     build: ./services/identity
     restart: unless-stopped
     depends_on:
       mongo:
         condition: service_healthy
+      nats:
+        condition: service_started
     environment:
       MONGO_URL: mongodb://mongo:27017
-      MONGO_DB: basic4_onboarding
+      MONGO_DB: basic4_identity
       JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-change-me}
+      NATS_URL: nats://nats:4222
       RACK_ENV: development
       PORT: 4001
     volumes:
@@ -77,10 +99,14 @@ services:
         condition: service_healthy
       minio:
         condition: service_started
+      nats:
+        condition: service_started
     environment:
       MONGO_URL: mongodb://mongo:27017
       MONGO_DB: basic4_onboarding
-      # Signs identity tokens; the gateway verifies them with the same secret.
+      NATS_URL: nats://nats:4222
+      # Tokens are issued by Identity; the auction context only verifies (no
+      # signing). The shared secret lets the gateway validate forwarded tokens.
       JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-change-me}
       # development so static assets get Cache-Control: no-cache (browser always
       # revalidates -> live JS/CSS edits show without a manual hard-refresh).

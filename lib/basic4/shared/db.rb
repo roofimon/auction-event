@@ -11,10 +11,6 @@ module Basic4::DB
     )
   end
 
-  def self.users
-    client[:users]
-  end
-
   def self.products
     client[:products]
   end
@@ -24,7 +20,6 @@ module Basic4::DB
   end
 
   def self.ensure_indexes!
-    users.indexes.create_one({ email: 1 }, unique: true)
     products.indexes.create_one({ seller_id: 1 })
     bids.indexes.create_one({ product_id: 1, created_at: -1 })
   end

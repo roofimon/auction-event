@@ -1,7 +1,7 @@
 require_relative "test_helper"
 
 class TestIdentity < Minitest::Test
-  include IdentityTestHelper
+  include TestHelper
 
   # ── login ────────────────────────────────────────────────────────
 

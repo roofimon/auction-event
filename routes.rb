@@ -11,85 +11,9 @@ module Basic4
       json status: "degraded", error: e.message
     end
 
-    # /api/me, /api/login, /api/profile and /api/password/* moved to the
-    # Identity service (the gateway routes them there).
-
-    # ── pre-signup ────────────────────────────────────────────────
-
-    post "/api/check-existing" do
-      body = json_body
-      result = Basic4::CheckExisting::Application::CheckEmail.call(
-        Basic4::CheckExisting::Application::Inputs::CheckEmail.new(email: body["email"])
-      )
-      respond_with(result) { |v| json exists: v[:exists] }
-    end
-
-    # ── auth ──────────────────────────────────────────────────────
-
-    post "/api/signup" do
-      body = json_body
-      result = Basic4::Register::Application::RegisterUser.call(
-        Basic4::Register::Application::Inputs::Signup.new(
-          email: body["email"], password: body["password"], name: body["name"]
-        )
-      )
-      respond_with(result, success_status: 201) { |user| json_user(user) }
-    end
-
-    # ── onboarding ────────────────────────────────────────────────
-
-    post "/api/onboarding/verify-email" do
-      require_user!
-      body = json_body
-      result = Basic4::VerifyToken::Application::VerifyEmailToken.call(
-        user_id, token: body["token"]
-      )
-      respond_with(result) { |user| json_user(user) }
-    end
-
-    post "/api/onboarding/resend-token" do
-      require_user!
-      result = Basic4::VerifyToken::Application::ResendEmailToken.call(user_id)
-      respond_with(result) { |user| json_user(user) }
-    end
-
-    post "/api/onboarding/shipping-address" do
-      require_user!
-      body = json_body
-      result = Basic4::BuyerOnboarding::Application::SaveShippingAddress.call(
-        user_id,
-        Basic4::BuyerOnboarding::Application::Inputs::ShippingAddress.new(
-          line1:       body["line1"],
-          line2:       body["line2"],
-          city:        body["city"],
-          region:      body["region"],
-          postal_code: body["postal_code"],
-          country:     body["country"]
-        )
-      )
-      respond_with(result) { |user| json_user(user) }
-    end
-
-    post "/api/onboarding/become-seller" do
-      require_user!
-      result = Basic4::CreditScoring::Application::StartSellerApplication.call(user_id)
-      respond_with(result) { |user| json_user(user) }
-    end
-
-    post "/api/onboarding/credit-score" do
-      require_user!
-      body = json_body
-      result = Basic4::CreditScoring::Application::ComputeCreditScore.call(
-        user_id,
-        Basic4::CreditScoring::Application::Inputs::CreditScoreSubmission.new(
-          income:        body["income"],
-          employment:    body["employment"],
-          debt:          body["debt"],
-          history_years: body["history_years"]
-        )
-      )
-      respond_with(result) { |user| json_user(user) }
-    end
+    # The user lifecycle (check-existing, signup, onboarding, login, profile,
+    # password, signout) is the Identity service now — the gateway routes those
+    # there. This service is the auction context only.
 
     # ── public catalog ────────────────────────────────────────────
 
@@ -102,9 +26,12 @@ module Basic4
       require_user!
       body = json_body
       result = Basic4::ProductAuction::Application::PlaceBid.call(
-        user_id, params["id"], body["amount_cents"]
+        user_id, user_name, params["id"], body["amount_cents"]
       )
-      respond_with(result) { |product| json product: PresentProduct.call(product) }
+      respond_with(result) do |product|
+        emit("BidPlaced", productId: product.id, bidderId: user_id, amountCents: product.current_bid_cents)
+        json product: PresentProduct.call(product)
+      end
     end
 
     # ── selling ───────────────────────────────────────────────────
@@ -115,7 +42,10 @@ module Basic4
       result = Basic4::ProductAuction::Application::ListProductForAuction.call(
         user_id, product_input(body)
       )
-      respond_with(result, success_status: 201) { |product| json product: PresentProduct.call(product) }
+      respond_with(result, success_status: 201) do |product|
+        emit("ProductListedForAuction", productId: product.id, sellerId: product.seller_id)
+        json product: PresentProduct.call(product)
+      end
     end
 
     put "/api/products/:id" do
@@ -132,7 +62,10 @@ module Basic4
       result = Basic4::ProductAuction::Application::StartAuction.call(
         user_id, params["id"]
       )
-      respond_with(result) { |product| json product: PresentProduct.call(product) }
+      respond_with(result) do |product|
+        emit("AuctionStarted", productId: product.id)
+        json product: PresentProduct.call(product)
+      end
     end
 
     post "/api/products/:id/stop" do
@@ -140,7 +73,10 @@ module Basic4
       result = Basic4::ProductAuction::Application::StopAuction.call(
         user_id, params["id"]
       )
-      respond_with(result) { |product| json product: PresentProduct.call(product) }
+      respond_with(result) do |product|
+        emit("AuctionStopped", productId: product.id, soldForCents: product.current_bid_cents)
+        json product: PresentProduct.call(product)
+      end
     end
 
     post "/api/products/images" do
@@ -181,15 +117,5 @@ module Basic4
       json products: products.map { |product| PresentProduct.call(product) }
     end
 
-    # Account management (/api/profile, /api/password/*) moved to the Identity
-    # service.
-
-    # ── session ───────────────────────────────────────────────────
-    # Stateless now: the client simply discards its token. Kept so the SPA has
-    # a sign-out endpoint to call (and for symmetry / future audit hooks).
-
-    post "/api/signout" do
-      json ok: true
-    end
   end
 end

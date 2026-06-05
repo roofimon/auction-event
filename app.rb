@@ -3,13 +3,16 @@ require "sinatra/json"
 require "json"
 require "dotenv/load" if File.exist?(File.expand_path("../.env", __FILE__))
 
-require_relative "shared/lib/basic4_kernel/jwt"
+# The user lifecycle (signup, onboarding, login, profile, password) is the
+# Identity service now (services/identity). The monolith is the auction context:
+# products + bids + admin. It owns no users — identity arrives as gateway-
+# forwarded X-User-* headers.
+
+require_relative "shared/lib/basic4_kernel/events"
 
 require_relative "lib/basic4/shared/shared"
 require_relative "lib/basic4/shared/db"
 require_relative "lib/basic4/shared/result"
-require_relative "lib/basic4/shared/user"
-require_relative "lib/basic4/shared/user_presenter"
 require_relative "lib/basic4/shared/product"
 require_relative "lib/basic4/shared/product_presenter"
 require_relative "lib/basic4/shared/bid"
@@ -18,25 +21,6 @@ require_relative "lib/basic4/shared/ports/product_repository"
 require_relative "lib/basic4/shared/ports/bid_repository"
 require_relative "lib/basic4/shared/ports/object_storage"
 require_relative "lib/basic4/shared/container"
-
-require_relative "lib/basic4/check_existing/application/inputs"
-require_relative "lib/basic4/check_existing/application/check_email"
-
-require_relative "lib/basic4/register/application/inputs"
-require_relative "lib/basic4/register/application/register_user"
-
-require_relative "lib/basic4/verify_token/application/verify_email_token"
-require_relative "lib/basic4/verify_token/application/resend_email_token"
-
-require_relative "lib/basic4/credit_scoring/application/inputs"
-require_relative "lib/basic4/credit_scoring/application/compute_credit_score"
-require_relative "lib/basic4/credit_scoring/application/start_seller_application"
-
-require_relative "lib/basic4/buyer_onboarding/application/inputs"
-require_relative "lib/basic4/buyer_onboarding/application/save_shipping_address"
-
-# Identity (login / profile / password reset) is its own service now —
-# see services/identity. The monolith no longer loads those use-cases.
 
 require_relative "lib/basic4/product_auction/application/inputs"
 require_relative "lib/basic4/product_auction/application/list_product_for_auction"
@@ -56,7 +40,6 @@ module Basic4
     set :public_folder, File.expand_path("../public", __FILE__)
     set :views, File.expand_path("../views", __FILE__)
 
-    Present = Basic4::UserPresenter
     PresentProduct = Basic4::ProductPresenter
     PresentBid = Basic4::BidPresenter
 
@@ -90,18 +73,12 @@ module Basic4
       end
 
       # Identity is established by the gateway, which validates the JWT and
-      # forwards these trusted headers. The monolith no longer keeps sessions;
-      # role/step gates read the forwarded claims (no per-request DB lookup).
+      # forwards these trusted headers. The auction context owns no users — it
+      # reads identity (incl. the display name for bid history) from the claims.
       def user_id   = request.env["HTTP_X_USER_ID"]
       def user_role = request.env["HTTP_X_USER_ROLE"]
       def user_step = request.env["HTTP_X_USER_STEP"]
-
-      # The full aggregate, loaded only when an endpoint actually needs it
-      # (e.g. /api/me, profile edits) — not for plain authorization checks.
-      def current_user
-        uid = user_id
-        uid && Basic4::Container.production[:user_repository].find_by_id(uid)
-      end
+      def user_name = request.env["HTTP_X_USER_NAME"]
 
       def require_user!
         halt 401, json(error: "not signed in") unless user_id
@@ -117,22 +94,9 @@ module Basic4
         halt 403, json(error: "admins only") unless user_role == "admin"
       end
 
-      def jwt_secret = ENV.fetch("JWT_SECRET", "dev-insecure-secret-change-me")
-
-      # Mints a fresh identity token from the user's current claims. Returned in
-      # the body of every endpoint that creates or changes a user, so the SPA
-      # always holds an up-to-date token (role/step changes take effect at once).
-      def issue_token(user)
-        Basic4::JWT.encode(
-          { sub: user.id, role: user.role, step: user.step, email: user.email },
-          jwt_secret
-        )
-      end
-
-      # Standard envelope for endpoints that return a user: the presented user
-      # plus a refreshed token.
-      def json_user(user)
-        json user: Present.call(user), token: issue_token(user)
+      # Fire-and-forget domain event onto the bus (no-op without a broker).
+      def emit(name, payload = {})
+        Basic4::Events.publish(name, payload)
       end
 
       def product_input(body)

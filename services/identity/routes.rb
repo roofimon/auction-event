@@ -8,20 +8,115 @@ module Basic4
       json status: "degraded", error: e.message
     end
 
+    # ── pre-signup ────────────────────────────────────────────────
+
+    post "/api/check-existing" do
+      body = json_body
+      result = Basic4::CheckExisting::Application::CheckEmail.call(
+        Basic4::CheckExisting::Application::Inputs::CheckEmail.new(email: body["email"])
+      )
+      respond_with(result) { |v| json exists: v[:exists] }
+    end
+
     # ── auth ──────────────────────────────────────────────────────
+
+    post "/api/signup" do
+      body = json_body
+      result = Basic4::Register::Application::RegisterUser.call(
+        Basic4::Register::Application::Inputs::Signup.new(
+          email: body["email"], password: body["password"], name: body["name"]
+        )
+      )
+      respond_with(result, success_status: 201) do |user|
+        emit("UserRegistered", userId: user.id, email: user.email)
+        json_user(user)
+      end
+    end
 
     post "/api/login" do
       body = json_body
       result = Basic4::Identity::Application::AuthenticateUser.call(
         Basic4::Identity::Application::Inputs::Login.new(email: body["email"], password: body["password"])
       )
-      respond_with(result, failure_status: 401) { |user| json_user(user) }
+      respond_with(result, failure_status: 401) do |user|
+        emit("UserAuthenticated", userId: user.id)
+        json_user(user)
+      end
     end
 
     get "/api/me" do
       user = current_user
       halt 401, json(error: "not signed in") unless user
       json_user(user)
+    end
+
+    post "/api/signout" do
+      json ok: true
+    end
+
+    # ── onboarding ────────────────────────────────────────────────
+
+    post "/api/onboarding/verify-email" do
+      require_user!
+      body = json_body
+      result = Basic4::VerifyToken::Application::VerifyEmailToken.call(user_id, token: body["token"])
+      respond_with(result) do |user|
+        emit("EmailVerified", userId: user.id)
+        json_user(user)
+      end
+    end
+
+    post "/api/onboarding/resend-token" do
+      require_user!
+      result = Basic4::VerifyToken::Application::ResendEmailToken.call(user_id)
+      respond_with(result) { |user| json_user(user) }
+    end
+
+    post "/api/onboarding/shipping-address" do
+      require_user!
+      body = json_body
+      result = Basic4::BuyerOnboarding::Application::SaveShippingAddress.call(
+        user_id,
+        Basic4::BuyerOnboarding::Application::Inputs::ShippingAddress.new(
+          line1:       body["line1"],
+          line2:       body["line2"],
+          city:        body["city"],
+          region:      body["region"],
+          postal_code: body["postal_code"],
+          country:     body["country"]
+        )
+      )
+      respond_with(result) do |user|
+        emit("ShippingAddressSaved", userId: user.id)
+        json_user(user)
+      end
+    end
+
+    post "/api/onboarding/become-seller" do
+      require_user!
+      result = Basic4::CreditScoring::Application::StartSellerApplication.call(user_id)
+      respond_with(result) do |user|
+        emit("SellerApplicationStarted", userId: user.id)
+        json_user(user)
+      end
+    end
+
+    post "/api/onboarding/credit-score" do
+      require_user!
+      body = json_body
+      result = Basic4::CreditScoring::Application::ComputeCreditScore.call(
+        user_id,
+        Basic4::CreditScoring::Application::Inputs::CreditScoreSubmission.new(
+          income:        body["income"],
+          employment:    body["employment"],
+          debt:          body["debt"],
+          history_years: body["history_years"]
+        )
+      )
+      respond_with(result) do |user|
+        emit("BecameSeller", userId: user.id, score: user.credit_score&.score)
+        json_user(user)
+      end
     end
 
     # ── account management ────────────────────────────────────────
@@ -38,7 +133,10 @@ module Basic4
           new_password:     body["new_password"]
         )
       )
-      respond_with(result) { |user| json_user(user) }
+      respond_with(result) do |user|
+        emit("ProfileUpdated", userId: user.id)
+        json_user(user)
+      end
     end
 
     post "/api/password/forgot" do
@@ -60,8 +158,7 @@ module Basic4
     end
 
     # ── internal API ──────────────────────────────────────────────
-    # Service-to-service reads for the workflow services (Phase 3). Not exposed
-    # through the gateway. Identity is the system of record for users.
+    # Service-to-service reads. Not exposed through the gateway.
 
     get "/internal/users/:id" do
       user = Basic4::Container.production[:user_repository].find_by_id(params["id"])
