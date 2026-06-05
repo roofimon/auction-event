@@ -276,23 +276,7 @@ class TestProductAuction < Minitest::Test
     assert_kind_of Array, JSON.parse(last_response.body)["products"]
   end
 
-  def test_browse_page_is_served
-    get "/browse"
-    assert_equal 200, last_response.status
-    assert_includes last_response.body, "/js/browse.js"
-  end
-
-  def test_home_page_is_the_storefront
-    get "/"
-    assert_equal 200, last_response.status
-    assert_includes last_response.body, "/js/browse.js"
-  end
-
-  def test_onboarding_app_served_at_app
-    get "/app"
-    assert_equal 200, last_response.status
-    assert_includes last_response.body, "/js/app.js"
-  end
+  # HTML pages (/, /app, /browse) moved to the gateway — see gateway/test.
 end
 
 # Pure unit test for the image-upload use-case — injects a fake object storage

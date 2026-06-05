@@ -5,3 +5,6 @@
 /log/
 *.gem
 .env
+
+# gateway resolves its bundle per-environment (cross-Ruby demo)
+gateway/Gemfile.lock

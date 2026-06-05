@@ -1,15 +1,8 @@
 module Basic4
   class OnboardingApp < Sinatra::Base
     # ── system ────────────────────────────────────────────────────
-
-    # Home is the public storefront. The onboarding / sign-in SPA lives at /app.
-    get "/" do
-      erb :browse
-    end
-
-    get "/app" do
-      erb :index
-    end
+    # HTML pages (/, /app, /browse, /admin) are served by the gateway now;
+    # the monolith only answers /api/* behind it.
 
     get "/api/health" do
       json status: "ok", db: (Basic4::DB.client.database.command(ping: 1).ok? ? "up" : "down")
@@ -117,10 +110,6 @@ module Basic4
 
     # ── public catalog ────────────────────────────────────────────
 
-    get "/browse" do
-      erb :browse
-    end
-
     get "/api/products" do
       products = Basic4::ProductAuction::Application::BrowseProducts.call
       json products: products.map { |product| PresentProduct.call(product) }
@@ -200,12 +189,7 @@ module Basic4
     end
 
     # ── admin (back office) ───────────────────────────────────────
-
-    # Read-only admin console. The page itself gates on /api/me; the data it
-    # shows comes from the admin-only endpoint below.
-    get "/admin" do
-      erb :admin
-    end
+    # The /admin console page is served by the gateway; this is its data feed.
 
     # Admins may see closed auctions only — never drafts or live listings.
     get "/api/admin/auctions" do

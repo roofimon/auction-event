@@ -26,6 +26,27 @@ services:
     volumes:
       - minio_data:/data
 
+  # API gateway / BFF — serves the SPA + storefront + admin and reverse-proxies
+  # /api/* to the backend. During the strangler migration BACKEND_URL points at
+  # the monolith (app); later phases repoint it at the individual services.
+  gateway:
+    build: ./gateway
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_started
+    environment:
+      BACKEND_URL: http://app:4567
+      RACK_ENV: development
+      PORT: 8080
+    ports:
+      - "${GATEWAY_PORT:-8080}:8080"
+    # Live-mount only the source (so SPA/CSS/JS edits show on refresh). Gems stay
+    # baked in the image at /usr/local/bundle — not shadowed by this mount — so
+    # there's no cross-Ruby lockfile friction.
+    volumes:
+      - ./gateway:/app
+
   app:
     build: .
     restart: unless-stopped

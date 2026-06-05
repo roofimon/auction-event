@@ -88,9 +88,5 @@ class TestAdmin < Minitest::Test
     assert_equal 403, last_response.status
   end
 
-  def test_admin_page_is_served
-    get "/admin"
-    assert_equal 200, last_response.status
-    assert_includes last_response.body, "/js/admin.js"
-  end
+  # The /admin console page is served by the gateway now — see gateway/test.
 end

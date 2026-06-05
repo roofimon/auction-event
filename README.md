@@ -8,6 +8,15 @@ A Ruby 4 project with two things in it:
 Requires Ruby `4.0.5` (see `.ruby-version`). Also runs on **JRuby 10.0.5.0**
 (Ruby 3.4 compat) — see [Running on JRuby](#running-on-jruby).
 
+> **Microservices migration in progress.** This app is being restructured from a
+> modular monolith into per-sub-domain services behind an API gateway (see
+> `plan-to-restructure-to-woolly-phoenix.md`). **Phase 0 (done):** an API
+> **gateway** (`gateway/`) now serves the front-end (SPA/`/browse`/`/admin`) and
+> reverse-proxies `/api/*` to the monolith. Run the stack and hit
+> **`http://localhost:8080`** (the gateway); the monolith still answers on `:4567`
+> behind it. Remaining phases extract Identity, the workflow services + a NATS
+> bus, and Auction/Bidding, then retire the monolith.
+
 ---
 
 ## Onboarding flow
