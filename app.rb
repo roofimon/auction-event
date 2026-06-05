@@ -35,11 +35,8 @@ require_relative "lib/basic4/credit_scoring/application/start_seller_application
 require_relative "lib/basic4/buyer_onboarding/application/inputs"
 require_relative "lib/basic4/buyer_onboarding/application/save_shipping_address"
 
-require_relative "lib/basic4/identity/application/inputs"
-require_relative "lib/basic4/identity/application/authenticate_user"
-require_relative "lib/basic4/identity/application/update_profile"
-require_relative "lib/basic4/identity/application/request_password_reset"
-require_relative "lib/basic4/identity/application/reset_password"
+# Identity (login / profile / password reset) is its own service now —
+# see services/identity. The monolith no longer loads those use-cases.
 
 require_relative "lib/basic4/product_auction/application/inputs"
 require_relative "lib/basic4/product_auction/application/list_product_for_auction"

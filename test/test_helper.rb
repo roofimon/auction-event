@@ -55,9 +55,12 @@ module TestHelper
     header "X-User-Step", nil
   end
 
+  # /api/login lives in the Identity service now (tested there). For monolith
+  # tests, "switching user" just means presenting that user's identity — the
+  # part the gateway would forward — so we look the user up and set the headers.
   def login!(email: "ada@example.com", password: "password1")
-    post_json "/api/login", email: email, password: password
-    auth_from_response
+    doc = Basic4::DB.users.find(email: email).first
+    auth_as("id" => doc["_id"], "role" => doc["role"], "step" => doc["step"])
   end
 
   def signup!(email: "ada@example.com", password: "password1", name: "Ada")

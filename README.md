@@ -15,12 +15,18 @@ Requires Ruby `4.0.5` (see `.ruby-version`). Also runs on **JRuby 10.0.5.0**
 >
 > - **Phase 0 (done):** an API **gateway** (`gateway/`) serves the front-end
 >   (SPA/`/browse`/`/admin`) and reverse-proxies `/api/*` to the monolith.
-> - **Phase 1 (done):** **stateless JWT auth**. Login/signup return a token (the
->   monolith signs it; the gateway verifies it and forwards trusted `X-User-*`
->   headers, stripping any client-supplied ones). Cookie sessions are gone; the
->   SPA sends a bearer token. `JWT_SECRET` is shared by app + gateway.
-> - **Remaining:** extract Identity, the workflow services + a NATS bus, and
->   Auction/Bidding, then retire the monolith.
+> - **Phase 1 (done):** **stateless JWT auth**. Login/signup return a token; the
+>   gateway verifies it and forwards trusted `X-User-*` headers (stripping any
+>   client-supplied ones). Cookie sessions are gone; the SPA sends a bearer
+>   token. `JWT_SECRET` is shared by all services.
+> - **Phase 2 (done):** the **Identity service** (`services/identity`, `:4001`) is
+>   extracted — it authenticates credentials, issues JWTs, and owns the users
+>   store. The gateway routes `/api/login`, `/api/me`, `/api/profile`,
+>   `/api/password/*` to it; the monolith keeps signup/onboarding/products/
+>   bidding. (Identity shares the users DB with the monolith during the migration;
+>   it gets its own DB once the last writer moves out in Phase 3.)
+> - **Remaining:** extract the workflow services + a NATS bus, and Auction/
+>   Bidding, then retire the monolith.
 
 ---
 

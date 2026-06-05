@@ -35,9 +35,12 @@ services:
     depends_on:
       app:
         condition: service_started
+      identity:
+        condition: service_started
     environment:
       BACKEND_URL: http://app:4567
-      # Must match the app's JWT_SECRET — the gateway verifies what the app signs.
+      IDENTITY_URL: http://identity:4001
+      # Must match the signing secret — the gateway verifies what services sign.
       JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-change-me}
       RACK_ENV: development
       PORT: 8080
@@ -48,6 +51,23 @@ services:
     # there's no cross-Ruby lockfile friction.
     volumes:
       - ./gateway:/app
+
+  # Identity service — owns the users store (shared with the monolith during
+  # the migration), authenticates credentials, and issues identity JWTs.
+  identity:
+    build: ./services/identity
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DB: basic4_onboarding
+      JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-change-me}
+      RACK_ENV: development
+      PORT: 4001
+    volumes:
+      - ./services/identity:/app
 
   app:
     build: .

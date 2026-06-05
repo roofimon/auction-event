@@ -78,8 +78,10 @@ class TestAdmin < Minitest::Test
     user = sign_in_admin!
     assert_equal "admin", user["role"]
 
-    get "/api/me"
-    assert_equal "admin", JSON.parse(last_response.body).dig("user", "role")
+    # /api/me lives in the Identity service; here we confirm the admin identity
+    # unlocks the monolith's admin-only endpoint.
+    get "/api/admin/auctions"
+    assert_equal 200, last_response.status
   end
 
   def test_admin_cannot_sell

@@ -57,11 +57,25 @@ module Basic4
         ENV.fetch("BACKEND_URL", "http://localhost:4567")
       end
 
+      def identity_url
+        ENV.fetch("IDENTITY_URL", backend_url)
+      end
+
+      # Path → upstream routing. Auth/account endpoints go to the Identity
+      # service; everything else to the monolith (which sheds routes as further
+      # services are extracted). Defaults to the monolith when IDENTITY_URL is
+      # unset, so the gateway still works before Identity is deployed.
+      IDENTITY_ROUTES = ["/api/login", "/api/me", "/api/profile", "/api/password/"].freeze
+
+      def upstream_for(path)
+        IDENTITY_ROUTES.any? { |r| path == r || path.start_with?(r) } ? identity_url : backend_url
+      end
+
       # Transparently forwards the current request to the backend and copies the
       # response back — method, path+query, headers (incl. Cookie/Authorization),
       # and the raw body (so multipart image uploads pass through untouched).
       def proxy!
-        uri = URI.join(backend_url, request.fullpath)
+        uri = URI.join(upstream_for(request.path), request.fullpath)
         klass = Net::HTTP.const_get(request.request_method.capitalize)
         upstream = klass.new(uri)
 
