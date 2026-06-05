@@ -61,17 +61,24 @@ module Basic4
         ENV.fetch("IDENTITY_URL", backend_url)
       end
 
-      # Path → upstream routing. Auth/account endpoints go to the Identity
-      # service; everything else to the monolith (which sheds routes as further
-      # services are extracted). Defaults to the monolith when IDENTITY_URL is
-      # unset, so the gateway still works before Identity is deployed.
+      def bidding_url
+        ENV.fetch("BIDDING_URL", backend_url)
+      end
+
+      # Path → upstream routing. Auth/account endpoints go to Identity; placing a
+      # bid goes to the bidding service; everything else (products, admin) to
+      # product-auction (BACKEND_URL). Each falls back to BACKEND_URL when its
+      # env var is unset, so the gateway still works before a service is split.
       IDENTITY_ROUTES = [
         "/api/login", "/api/me", "/api/profile", "/api/password/",
         "/api/signup", "/api/check-existing", "/api/onboarding/", "/api/signout"
       ].freeze
+      BID_ROUTE = %r{\A/api/products/[^/]+/bid\z}.freeze
 
       def upstream_for(path)
-        IDENTITY_ROUTES.any? { |r| path == r || path.start_with?(r) } ? identity_url : backend_url
+        return bidding_url  if path.match?(BID_ROUTE)
+        return identity_url if IDENTITY_ROUTES.any? { |r| path == r || path.start_with?(r) }
+        backend_url
       end
 
       # Transparently forwards the current request to the backend and copies the

@@ -22,17 +22,7 @@ module Basic4
       json products: products.map { |product| PresentProduct.call(product) }
     end
 
-    post "/api/products/:id/bid" do
-      require_user!
-      body = json_body
-      result = Basic4::ProductAuction::Application::PlaceBid.call(
-        user_id, user_name, params["id"], body["amount_cents"]
-      )
-      respond_with(result) do |product|
-        emit("BidPlaced", productId: product.id, bidderId: user_id, amountCents: product.current_bid_cents)
-        json product: PresentProduct.call(product)
-      end
-    end
+    # Placing a bid is the bidding service's job (the gateway routes it there).
 
     # ── selling ───────────────────────────────────────────────────
 
@@ -98,13 +88,25 @@ module Basic4
       json products: products.map { |product| PresentProduct.call(product) }
     end
 
-    # Public single-auction detail + full bid history. Declared AFTER
-    # "/api/products/mine" so the :id wildcard doesn't swallow that path.
+    # Public single-auction detail. The product is local; bid history is composed
+    # from the bidding service (already presented for this viewer). Declared
+    # AFTER "/api/products/mine" so the :id wildcard doesn't swallow that path.
     get "/api/products/:id" do
-      found = Basic4::ProductAuction::Application::ShowAuction.call(params["id"])
+      found = Basic4::ProductAuction::Application::ShowAuction.call(params["id"], viewer_id: user_id)
       halt 404, json(error: "not found") unless found
-      json product: PresentProduct.call(found[:product]),
-           bids:    found[:bids].map { |bid| PresentBid.call(bid, viewer_id: user_id) }
+      json product: PresentProduct.call(found[:product]), bids: found[:bids]
+    end
+
+    # Internal: the product state the bidding service needs to validate a bid.
+    # Reads the product directly (no bid composition). Not gateway-exposed.
+    get "/internal/products/:id" do
+      product = Basic4::Container.production[:product_repository].find_by_id(params["id"])
+      halt 404, json(error: "not found") unless product
+      json product: {
+        status:               product.status,
+        seller_id:            product.seller_id,
+        starting_price_cents: product.starting_price_cents
+      }
     end
 
     # ── admin (back office) ───────────────────────────────────────

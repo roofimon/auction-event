@@ -19,7 +19,6 @@ module TestHelper
 
   def setup
     Basic4::DB.products.drop
-    Basic4::DB.bids.drop
     Basic4::DB.ensure_indexes!
   rescue Mongo::Error
     skip "MongoDB not available"

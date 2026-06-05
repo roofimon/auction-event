@@ -22,18 +22,23 @@ Requires Ruby `4.0.5` (see `.ruby-version`). Also runs on **JRuby 10.0.5.0**
 > - **Phase 2 (done):** the **Identity service** (`services/identity`, `:4001`) is
 >   extracted — it authenticates credentials, issues JWTs, and owns the users
 >   store.
-> - **Phase 3 (done):** Identity absorbs the whole **user lifecycle** (signup,
->   check-existing, onboarding, credit-scoring) and becomes the **sole users
->   writer with its own DB** (`basic4_identity`). The monolith is now the
->   **auction context only** (products/bids/admin) and owns no users — it reads
->   identity, incl. the bidder's display name, from JWT claims. A **NATS** bus
->   (`:4222`) carries domain events; both services publish, and a standalone
->   **events-logger** consumer logs them (`docker compose logs -f events-logger`).
-> - **Remaining:** extract Auction/Bidding into their own services, then retire
->   the monolith shell.
+> - **Phase 3 (done):** Identity absorbs the whole **user lifecycle** and becomes
+>   the **sole users writer with its own DB**. A **NATS** bus (`:4222`) carries
+>   domain events; a standalone **events-logger** consumer logs them
+>   (`docker compose logs -f events-logger`).
+> - **Phase 4 (done):** the auction context is split into **product-auction**
+>   (`:4567`, owns products) and **bidding** (`services/bidding`, `:4003`, owns
+>   bids). Bidding validates a bid against a sync read of product state and
+>   publishes **`BidPlaced`**; product-auction **subscribes** and folds it into
+>   its denormalized current bid (the eventual-consistency showcase), and
+>   composes auction-detail bid history from bidding. The gateway routes the bid
+>   POST to bidding, auth to identity, everything else to product-auction.
+> - **Remaining (Phase 5):** relocate product-auction under `services/` and final
+>   docs/cleanup.
 
-Services: **gateway** `:8080` · **identity** (accounts) `:4001` · **app** (auction)
-`:4567` · **nats** `:4222` · **events-logger** · mongo · minio.
+Services: **gateway** `:8080` · **identity** (accounts) `:4001` · **product-auction**
+`:4567` · **bidding** `:4003` · **nats** `:4222` · **events-logger** · mongo · minio.
+Admins are seeded via `services/identity/bin/create_admin`.
 
 ---
 

@@ -45,19 +45,21 @@ services:
       NATS_URL: nats://nats:4222
 
   # API gateway / BFF — serves the SPA + storefront + admin and reverse-proxies
-  # /api/* to the backend. During the strangler migration BACKEND_URL points at
-  # the monolith (app); later phases repoint it at the individual services.
+  # /api/* by path: auth/account -> identity, bid -> bidding, rest -> product-auction.
   gateway:
     build: ./gateway
     restart: unless-stopped
     depends_on:
-      app:
+      product-auction:
         condition: service_started
       identity:
         condition: service_started
+      bidding:
+        condition: service_started
     environment:
-      BACKEND_URL: http://app:4567
+      BACKEND_URL: http://product-auction:4567
       IDENTITY_URL: http://identity:4001
+      BIDDING_URL: http://bidding:4003
       # Must match the signing secret — the gateway verifies what services sign.
       JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-change-me}
       RACK_ENV: development
@@ -91,7 +93,11 @@ services:
     volumes:
       - ./services/identity:/app
 
-  app:
+  # product-auction service — owns the products store; composes bid history from
+  # the bidding service and folds BidPlaced events into its read-model. (This is
+  # the former monolith, now scoped to products; it still lives at the repo root
+  # and is relocated under services/ in the final cleanup.)
+  product-auction:
     build: .
     restart: unless-stopped
     depends_on:
@@ -103,13 +109,9 @@ services:
         condition: service_started
     environment:
       MONGO_URL: mongodb://mongo:27017
-      MONGO_DB: basic4_onboarding
+      MONGO_DB: basic4_auction
       NATS_URL: nats://nats:4222
-      # Tokens are issued by Identity; the auction context only verifies (no
-      # signing). The shared secret lets the gateway validate forwarded tokens.
-      JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-change-me}
-      # development so static assets get Cache-Control: no-cache (browser always
-      # revalidates -> live JS/CSS edits show without a manual hard-refresh).
+      BIDDING_URL: http://bidding:4003
       RACK_ENV: development
       PORT: 4567
       MINIO_ENDPOINT: http://minio:9000
@@ -122,10 +124,30 @@ services:
       - "${PORT:-4567}:4567"
     volumes:
       # Live-mount the source so edits show without rebuilding the image.
-      # JS/CSS update on refresh; Ruby changes need `docker compose restart app`.
+      # Ruby changes need `docker compose restart product-auction`.
       - .:/app
       # Keep gems in their own volume so the bind-mount above doesn't hide them.
       - bundle_cache:/usr/local/bundle
+
+  # bidding service — owns the bids store and the bid rules. Reads product state
+  # from product-auction to validate, and publishes BidPlaced.
+  bidding:
+    build: ./services/bidding
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+      nats:
+        condition: service_started
+    environment:
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DB: basic4_bidding
+      NATS_URL: nats://nats:4222
+      PRODUCT_AUCTION_URL: http://product-auction:4567
+      RACK_ENV: development
+      PORT: 4003
+    volumes:
+      - ./services/bidding:/app
 
 volumes:
   mongo_data:

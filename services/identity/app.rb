@@ -41,6 +41,8 @@ module Basic4
   # validates tokens and forwards X-User-* headers for the authenticated routes.
   class IdentityApp < Sinatra::Base
     set :root, File.expand_path("..", __FILE__)
+    # Internal service behind the gateway — accept any Host.
+    set :host_authorization, permitted_hosts: []
 
     Present = Basic4::UserPresenter
 

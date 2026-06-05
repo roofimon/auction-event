@@ -52,29 +52,16 @@ class Basic4::Product
     end
   end
 
-  # Places a bid. First bid must be >= starting price; each later bid must
-  # strictly exceed the current highest. Only live auctions before ends_at;
-  # a seller can't bid on their own listing. Returns a Result.
-  def place_bid(bidder_id:, amount_cents:, now:)
-    return Basic4::Result.failure(:status, "auction is not live") unless status == "live"
-    return Basic4::Result.failure(:status, "auction has ended") if ends_at && now > ends_at
-    return Basic4::Result.failure(:bidder, "cannot bid on your own auction") if bidder_id == seller_id
-    return Basic4::Result.failure(:amount_cents, "invalid bid amount") unless amount_cents.is_a?(Integer) && amount_cents.positive?
-
-    if current_bid_cents
-      if amount_cents <= current_bid_cents
-        return Basic4::Result.failure(:amount_cents, "bid must exceed the current bid")
-      end
-    elsif amount_cents < starting_price_cents
-      return Basic4::Result.failure(:amount_cents, "bid must be at least the starting price")
-    end
-
-    Basic4::Result.success(with(
+  # Folds a bid (recorded and validated by the bidding service) into this
+  # product's denormalized read-model. Driven by the BidPlaced event — there's
+  # no validation here; bidding is the authority on bid rules.
+  def apply_bid(amount_cents:, bidder_id:, bid_count:, at:)
+    with(
       current_bid_cents: amount_cents,
       highest_bidder_id: bidder_id,
-      bid_count:         bid_count + 1,
-      updated_at:        now
-    ))
+      bid_count:         bid_count,
+      updated_at:        at
+    )
   end
 
   # Seller manually starts the auction: draft -> live, recording the clock.

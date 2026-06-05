@@ -13,6 +13,17 @@ module Basic4::Infrastructure::MongoBidRepository
     Basic4::DB.bids.find(product_id: product_id).sort(created_at: -1).map { |doc| hydrate(doc) }
   end
 
+  # Highest bid amount for a product, or nil when there are none. Bidding is the
+  # authoritative source for "the current bid", so its rules read from here.
+  def self.highest_for(product_id)
+    doc = Basic4::DB.bids.find(product_id: product_id).sort(amount_cents: -1).limit(1).first
+    doc && doc["amount_cents"]
+  end
+
+  def self.count_for(product_id)
+    Basic4::DB.bids.count_documents(product_id: product_id)
+  end
+
   def self.hydrate(doc)
     Basic4::Bid.new(
       id:           doc["_id"],

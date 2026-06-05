@@ -196,21 +196,19 @@ class TestProductAuction < Minitest::Test
     refute_nil product["ended_at"]
   end
 
-  def test_stopping_closes_bidding
-    complete_seller_onboarding!(email: "owner@example.com")
+  # (Bidding rules — incl. "closed after stop" — are the bidding service's now.)
+
+  # The BidPlaced subscriber folds a bid into the product read-model via ApplyBid.
+  def test_apply_bid_updates_denormalized_current_bid
+    complete_seller_onboarding!
     id = live_auction!
-    complete_onboarding!(email: "buyer@example.com")
-    post_json "/api/products/#{id}/bid", amount_cents: 5000 # works while live
-    assert_equal 200, last_response.status
+    Basic4::ProductAuction::Application::ApplyBid.call(id, 5000, "buyer-1", 1)
 
-    login!(email: "owner@example.com", password: "password1") # back to the seller
-    post_json "/api/products/#{id}/stop"
-    assert_equal 200, last_response.status
-
-    login!(email: "buyer@example.com", password: "password1") # back to the buyer
-    post_json "/api/products/#{id}/bid", amount_cents: 9000
-    assert_equal 422, last_response.status
-    assert_equal "status", JSON.parse(last_response.body)["field"]
+    get "/api/products/mine"
+    product = JSON.parse(last_response.body)["products"].find { |p| p["id"] == id }
+    assert_equal 5000, product["current_bid_cents"]
+    assert_equal 1,    product["bid_count"]
+    assert_equal "buyer-1", product["highest_bidder_id"]
   end
 
   def test_cannot_stop_a_draft

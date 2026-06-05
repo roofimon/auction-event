@@ -3,10 +3,10 @@ require "sinatra/json"
 require "json"
 require "dotenv/load" if File.exist?(File.expand_path("../.env", __FILE__))
 
-# The user lifecycle (signup, onboarding, login, profile, password) is the
-# Identity service now (services/identity). The monolith is the auction context:
-# products + bids + admin. It owns no users — identity arrives as gateway-
-# forwarded X-User-* headers.
+# The product-auction service. It owns products only — bids are the bidding
+# service's; users are Identity's. Identity arrives as gateway-forwarded
+# X-User-* headers. Bid history is composed from bidding over HTTP, and the
+# product's denormalized current bid is updated from BidPlaced events.
 
 require_relative "shared/lib/basic4_kernel/events"
 
@@ -15,10 +15,8 @@ require_relative "lib/basic4/shared/db"
 require_relative "lib/basic4/shared/result"
 require_relative "lib/basic4/shared/product"
 require_relative "lib/basic4/shared/product_presenter"
-require_relative "lib/basic4/shared/bid"
-require_relative "lib/basic4/shared/bid_presenter"
 require_relative "lib/basic4/shared/ports/product_repository"
-require_relative "lib/basic4/shared/ports/bid_repository"
+require_relative "lib/basic4/shared/ports/bids_reader"
 require_relative "lib/basic4/shared/ports/object_storage"
 require_relative "lib/basic4/shared/container"
 
@@ -30,18 +28,21 @@ require_relative "lib/basic4/product_auction/application/list_closed_auctions"
 require_relative "lib/basic4/product_auction/application/update_auction"
 require_relative "lib/basic4/product_auction/application/start_auction"
 require_relative "lib/basic4/product_auction/application/stop_auction"
-require_relative "lib/basic4/product_auction/application/place_bid"
+require_relative "lib/basic4/product_auction/application/apply_bid"
 require_relative "lib/basic4/product_auction/application/show_auction"
 require_relative "lib/basic4/product_auction/application/upload_image"
+require_relative "lib/bid_subscriber"
 
 module Basic4
   class OnboardingApp < Sinatra::Base
     set :root, File.expand_path("..", __FILE__)
     set :public_folder, File.expand_path("../public", __FILE__)
     set :views, File.expand_path("../views", __FILE__)
+    # Internal service behind the gateway — accept any Host (service-to-service
+    # callers use the container name, which Sinatra's host check would reject).
+    set :host_authorization, permitted_hosts: []
 
     PresentProduct = Basic4::ProductPresenter
-    PresentBid = Basic4::BidPresenter
 
     configure :production, :development do
       begin
@@ -55,6 +56,9 @@ module Basic4
       rescue => e
         warn "[basic4] could not reach object storage (MinIO): #{e.message}"
       end
+
+      # Start consuming BidPlaced to keep the product read-model current.
+      Basic4::BidSubscriber.start
     end
 
     # In development, make the browser revalidate static assets (JS/CSS) instead
